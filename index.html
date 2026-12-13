@@ -492,7 +492,15 @@ window.checkNet=function(){var d=document.getElementById('netDiag');d.style.disp
  BROKERS.forEach(function(u,i){var t0=Date.now(),line=out.length;out.push('Server '+(i+1)+': testing...');show();var done=false,c;
   var to=setTimeout(function(){if(done)return;done=true;out[line]='Server '+(i+1)+': FAILED (no answer in 8s - blocked by your network?)';show();try{c.end(true);}catch(e){}},8000);
   try{c=mqtt.connect(u,{clientId:'chk'+rid(),clean:true,connectTimeout:7000,reconnectPeriod:0});}catch(e){done=true;clearTimeout(to);out[line]='Server '+(i+1)+': FAILED ('+e.message+')';show();return;}
-  c.once('connect',function(){if(done)return;done=true;clearTimeout(to);out[line]='Server '+(i+1)+': OK ('+(Date.now()-t0)+' ms)';show();try{c.end(true);}catch(e){}});
+  c.once('connect',function(){if(done)return;done=true;clearTimeout(to);var ms=Date.now()-t0;out[line]='Server '+(i+1)+': connected ('+ms+' ms), testing messages...';show();
+   var tp='ludoroyal1/chk/'+rid(),got=false;
+   c.on('message',function(t,pl){if(t==tp&&!got){got=true;out[line]='Server '+(i+1)+': connected ('+ms+' ms), messages OK, testing saved room info...';show();
+     var c2;try{c2=mqtt.connect(u,{clientId:'chk'+rid(),clean:true,connectTimeout:7000,reconnectPeriod:0});}catch(e){return;}var g2=false;
+     c2.once('connect',function(){c2.on('message',function(t2){if(t2==tp&&!g2){g2=true;out[line]='Server '+(i+1)+': FULLY OK ('+ms+' ms)';show();try{c.publish(tp,'',{retain:true});}catch(e){}setTimeout(function(){try{c.end(true);c2.end(true);}catch(e){}},300);}});c2.subscribe(tp);
+      setTimeout(function(){if(!g2){out[line]='Server '+(i+1)+': connected but does NOT keep room info (rooms cannot be found on it)';show();try{c.publish(tp,'',{retain:true});c.end(true);c2.end(true);}catch(e){}}},5000);});
+     c2.on('error',function(){});}});
+   c.subscribe(tp,function(){try{c.publish(tp,'x',{retain:true});}catch(e){}});
+   setTimeout(function(){if(!got){out[line]='Server '+(i+1)+': connected ('+ms+' ms) but messages do NOT arrive';show();try{c.end(true);}catch(e){}}},5000);});
   c.on('error',function(e){if(done)return;done=true;clearTimeout(to);out[line]='Server '+(i+1)+': FAILED ('+(e&&e.message||'error')+')';show();try{c.end(true);}catch(x){}});});};
 window.showRoomFromStart=function(){document.getElementById('startOverlay').classList.add('hide');window.showRoom();};
 var BROKERS=['wss://mqtt.eclipseprojects.io:443/mqtt','wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://test.mosquitto.org:8081'];
