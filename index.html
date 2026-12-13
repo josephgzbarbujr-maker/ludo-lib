@@ -301,8 +301,9 @@ window.setCount = function(n){
 <button class="big gold" onclick="window.createRoom()">➕ CREATE ROOM</button>
 <input id="joinCode" placeholder="Enter Code e.g. 4821" maxlength="4" inputmode="numeric">
 <button class="big dark" onclick="window.joinRoom()">➡ JOIN ROOM</button>
+<button class="big" style="background:#eee;color:#333;font-size:13px" onclick="window.checkNet()">🔧 CHECK MY CONNECTION</button><pre id="netDiag" style="display:none;text-align:left;white-space:pre-wrap;font-size:11px;background:#f3f3f3;padding:8px;border-radius:8px;margin:6px 0"></pre>
 </div>
-<div id="createdBox" style="display:none;background:#fffbe6;padding:10px;border-radius:10px"><div>Your Code (share it with your friends):</div><div id="roomCodeBig" style="font-size:30px;font-weight:bold;letter-spacing:5px">----</div><button class="big dark" onclick="window.copyRoom()">📋 COPY</button></div>
+<div id="createdBox" style="display:none;background:#fffbe6;padding:10px;border-radius:10px"><div>Your Code (share it with your friends):</div><div style="font-size:12px;color:#a33;margin:2px 0">Keep this screen open until your friends join. The game starts by itself.</div><div id="roomCodeBig" style="font-size:30px;font-weight:bold;letter-spacing:5px">----</div><button class="big dark" onclick="window.copyRoom()">📋 COPY</button></div>
 <div id="lobbyBox" style="display:none;margin-top:8px"><button class="big gold" id="voiceOnBtn" style="display:none" onclick="window.voiceOn()">🎙 TURN ON VOICE CHAT</button><p id="voiceHint" style="display:none;font-size:12px;color:#555;margin:2px 0 6px">Tap it so you can talk with the other players. Use headphones to avoid echo.</p><p id="lobbyTitle" style="font-weight:bold;margin:6px 0"></p><div id="lobbyList" style="text-align:left;font-weight:bold;line-height:1.7"></div></div>
 <button id="roomStartBtn" class="big gold" style="display:none" onclick="window.netStart()">▶ START GAME</button>
 <button class="big" onclick="window.closeRoom()">⬅ BACK</button><p id="roomMsg" style="color:#b00"></p></div></div>
@@ -438,7 +439,7 @@ window.shareGame=function(){var u=location.href.split('#')[0];var t='Play Ludo L
 var vc={on:false,stream:null,peers:{},muted:false,ctx:null,an:null,tm:null,hand:null};
 var ICE=[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},{urls:['turn:openrelay.metered.ca:80','turn:openrelay.metered.ca:443','turns:openrelay.metered.ca:443?transport=tcp'],username:'openrelayproject',credential:'openrelayproject'}];
 function vName(){return net.host?(net.players[0]&&net.players[0].name)||'HOST':(net.myname||'PLAYER');}
-function vSend(to,k,d,r){try{net.mq.publish(net.base+'/v',JSON.stringify({f:net.cid,n:vName(),to:to,k:k,d:d,r:r}));}catch(e){}}
+function vSend(to,k,d,r){pubAll(net.base+'/v',JSON.stringify({f:net.cid,n:vName(),to:to,k:k,d:d,r:r}));}
 function vMsg(t){var h=document.getElementById('voiceHint');if(h){h.style.display='block';h.innerText=t;}}
 function vLevel(an){var a=new Uint8Array(an.fftSize);an.getByteTimeDomainData(a);var m=0,i;for(i=0;i<a.length;i++){var v=Math.abs(a[i]-128);if(v>m)m=v;}return m;}
 function vWatch(stream){try{if(!vc.ctx)return null;var src=vc.ctx.createMediaStreamSource(stream),an=vc.ctx.createAnalyser();an.fftSize=256;src.connect(an);return an;}catch(e){return null;}}
@@ -469,22 +470,33 @@ window.voiceOn=function(){
   if(!net.on){st.getTracks().forEach(function(t){t.stop();});return;}
   vc.stream=st;vc.on=true;vc.muted=false;vc.an=vWatch(st);
   vc.hand=function(topic,payload){if(topic!=net.base+'/v')return;var m;try{m=JSON.parse(payload.toString());}catch(e){return;}try{vRecv(m);}catch(e){}};
-  net.mq.on('message',vc.hand);
-  net.mq.subscribe(net.base+'/v',{qos:0},function(){vSend('*','hi');});
+  vc.mqs=allMq();vc.mqs.forEach(function(q){q.on('message',vc.hand);q.subscribe(net.base+'/v',{qos:0});});setTimeout(function(){vSend('*','hi');},400);
   vc.tm=setInterval(function(){if(vc.an){var s1=vLevel(vc.an)>14;if(s1!=vc.meSp){vc.meSp=s1;vRender();}}for(var id in vc.peers){var q=vc.peers[id],sp=q.an?vLevel(q.an)>10:false;if(sp!=q.sp){q.sp=sp;vRender();}}},250);
   document.getElementById('voiceBar').classList.remove('vhide');document.getElementById('vMic').className='';document.getElementById('vMic').innerText='🎙';
   var b=document.getElementById('voiceOnBtn');if(b){b.innerText='🎙 VOICE CHAT IS ON';b.disabled=true;}vMsg('Voice is on. Use the 🎙 button at the bottom to mute yourself.');vRender();
  }).catch(function(){vMsg('Microphone blocked. Allow the microphone for this page in your phone settings, then tap again.');});};
 window.voiceMute=function(){if(!vc.on||!vc.stream)return;vc.muted=!vc.muted;vc.stream.getAudioTracks().forEach(function(t){t.enabled=!vc.muted;});var b=document.getElementById('vMic');b.className=vc.muted?'muted':'';b.innerText=vc.muted?'🔇':'🎙';vRender();};
 window.voiceOff=function(){if(!vc.on)return;try{vSend('*','bye');}catch(e){}
- try{if(net.mq&&vc.hand)net.mq.removeListener('message',vc.hand);}catch(e){}
+ try{(vc.mqs||[]).forEach(function(q){q.removeListener('message',vc.hand);});}catch(e){}
  for(var id in vc.peers){var q=vc.peers[id];try{q.pc.close();}catch(e){}if(q.au&&q.au.parentNode)q.au.parentNode.removeChild(q.au);}
  vc.peers={};if(vc.tm)clearInterval(vc.tm);vc.tm=null;try{vc.stream.getTracks().forEach(function(t){t.stop();});}catch(e){}try{if(vc.ctx)vc.ctx.close();}catch(e){}
  vc.stream=null;vc.ctx=null;vc.an=null;vc.on=false;vc.hand=null;document.getElementById('voiceBar').classList.add('vhide');
  var b=document.getElementById('voiceOnBtn');if(b){b.innerText='🎙 TURN ON VOICE CHAT';b.disabled=false;}};
 window.onlineGo=function(){window._voiceMode=true;document.getElementById('roomTitle').innerText='🌍 ONLINE MODE';window.showRoomFromStart();};
+window.checkNet=function(){var d=document.getElementById('netDiag');d.style.display='block';var out=[];
+ function show(){d.innerText=out.join('\n');}
+ out.push('Page: '+location.protocol+'//'+location.host+(location.protocol=='file:'?'  <- NOT ONLINE, open the https link':''));
+ out.push('Room library: '+(typeof mqtt!=='undefined'&&mqtt.connect?'loaded':'NOT LOADED (unpkg/jsdelivr blocked?)'));
+ out.push('Microphone support: '+((navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)?'yes':'NO (needs the https link)'));
+ out.push('Internet: '+(navigator.onLine?'online':'OFFLINE'));show();
+ if(typeof mqtt==='undefined'||!mqtt.connect)return;
+ BROKERS.forEach(function(u,i){var t0=Date.now(),line=out.length;out.push('Server '+(i+1)+': testing...');show();var done=false,c;
+  var to=setTimeout(function(){if(done)return;done=true;out[line]='Server '+(i+1)+': FAILED (no answer in 8s - blocked by your network?)';show();try{c.end(true);}catch(e){}},8000);
+  try{c=mqtt.connect(u,{clientId:'chk'+rid(),clean:true,connectTimeout:7000,reconnectPeriod:0});}catch(e){done=true;clearTimeout(to);out[line]='Server '+(i+1)+': FAILED ('+e.message+')';show();return;}
+  c.once('connect',function(){if(done)return;done=true;clearTimeout(to);out[line]='Server '+(i+1)+': OK ('+(Date.now()-t0)+' ms)';show();try{c.end(true);}catch(e){}});
+  c.on('error',function(e){if(done)return;done=true;clearTimeout(to);out[line]='Server '+(i+1)+': FAILED ('+(e&&e.message||'error')+')';show();try{c.end(true);}catch(x){}});});};
 window.showRoomFromStart=function(){document.getElementById('startOverlay').classList.add('hide');window.showRoom();};
-var BROKERS=['wss://mqtt.eclipseprojects.io:443/mqtt','wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt'];
+var BROKERS=['wss://mqtt.eclipseprojects.io:443/mqtt','wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://test.mosquitto.org:8081'];
 var NS='ludoroyal1/',GRACE=25000;
 function fileMode(){if(location.protocol=='http:'||location.protocol=='https:')return false;nmsg('Rooms need the online link. You opened the game as a saved file. Upload it to GitHub Pages and open the https:// link (the one you used before), then try again.');return true;}
 function nmsg(t){document.getElementById('roomMsg').innerText=t;}
@@ -495,8 +507,10 @@ function isMine(p){return p===net.me||(net.host&&!!net.bots[p]);}
 function setLabel(c,n){var b=document.querySelector('#pod'+c+' .info b');if(b)b.innerText=n;}
 function myName(d){var rn=document.getElementById('roomName');return ((rn&&rn.value)||document.getElementById('myName').value||'').trim().toUpperCase().slice(0,12)||d;}
 function rid(){return Math.random().toString(36).slice(2,10);}
-function netSend(m){if(net.on&&net.host&&net.mq){try{net.mq.publish(net.base+'/all',JSON.stringify(m));}catch(e){}}}
-function sendTo(cid,m){try{net.mq.publish(net.base+'/c/'+cid,JSON.stringify(m));}catch(e){}}
+function allMq(){return net.host?[net.mq].concat(net.extra||[]):[net.mq];}
+function pubAll(topic,payload,opts){allMq().forEach(function(q){try{if(q)q.publish(topic,payload,opts);}catch(e){}});}
+function netSend(m){if(net.on&&net.host&&net.mq){pubAll(net.base+'/all',JSON.stringify(m));}}
+function sendTo(cid,m){pubAll(net.base+'/c/'+cid,JSON.stringify(m));}
 function mqttOk(){if(typeof mqtt==='undefined'||!mqtt.connect){nmsg('Cannot load the room service. Check your internet and reload the page.');return false;}return true;}
 function openMq(url,opts,onOk,onFail){var c,done=false;try{c=mqtt.connect(url,opts);}catch(e){onFail(e);return null;}
  var to=setTimeout(function(){if(!done){done=true;try{c.end(true);}catch(e){}onFail(new Error('timeout'));}},7500);
@@ -505,7 +519,8 @@ function openMq(url,opts,onOk,onFail){var c,done=false;try{c=mqtt.connect(url,op
 window.setRoomSize=function(n){net.size=n;for(var i=2;i<=4;i++)document.getElementById('rs'+i).classList.toggle('sel',i==n);};
 window.closeRoom=function(){if(net.on&&!started)leaveRoom();document.getElementById('roomOverlay').classList.add('hide');if(!started)document.getElementById('startOverlay').classList.remove('hide');};
 function leaveRoom(){try{window.voiceOff();}catch(e){}var q=net.mq;
- try{if(q){if(net.host)q.publish(net.base+'/info','{"gone":1}',{retain:true});else if(net.conn)net.conn.send({t:'bye'});setTimeout(function(){try{q.end(true);}catch(e){}},400);}}catch(e){}
+ try{if(q){var ex=net.extra||[];if(net.host){pubAll(net.base+'/info','{"gone":1}',{retain:true});}else if(net.conn)net.conn.send({t:'bye'});setTimeout(function(){try{q.end(true);}catch(e){}ex.forEach(function(x){try{x.end(true);}catch(e){}});},400);}}catch(e){}
+ net.extra=[];
  if(net.goneT){clearTimeout(net.goneT);net.goneT=null;}
  net.on=false;net.host=false;net.mq=null;net.conn=null;net.players=[];net.vc={};net.bots={};net.me=-1;net.seq=0;net.seqIn=0;net.dead=false;reqQ.length=0;netQ.length=0;window._mode='pass';room='';
  document.getElementById('roomLabel').innerText='No Room';document.getElementById('roomSetup').style.display='block';document.getElementById('createdBox').style.display='none';document.getElementById('lobbyBox').style.display='none';document.getElementById('roomStartBtn').style.display='none';}
@@ -513,13 +528,13 @@ function showLobbyUI(){var vb=document.getElementById('voiceOnBtn'),vh=document.
 function renderLobby(names,size){names=names||net.players.map(function(p){return p.name;});size=size||net.size;var h='';for(var i=0;i<size;i++)h+='<div>'+(i+1)+'. '+(names[i]?esc(names[i])+(i==0?' 👑':''):'<span style="color:#999;font-weight:normal">waiting...</span>')+'</div>';
  document.getElementById('lobbyList').innerHTML=h;document.getElementById('lobbyTitle').innerText=names.length+' / '+size+' players'+(net.host?'':' - waiting for host to start');
  var b=document.getElementById('roomStartBtn');if(net.host){b.style.display='block';b.disabled=names.length<2;b.style.opacity=names.length<2?.5:1;b.innerText='▶ START GAME ('+names.length+' players)';}}
-var autoT=null;
-function checkAuto(){if(!net.host||started)return;
- if(net.players.length>=net.size){if(autoT)return;var n=3;
-  (function tick(){if(started||!net.host||net.players.length<net.size){autoT=null;return;}
-   if(n<=0){autoT=null;window.netStart();return;}
-   var t='Room full! Game starts in '+n+'...';document.getElementById('lobbyTitle').innerText=t;netSend({t:'cd',txt:t});n--;autoT=setTimeout(tick,1000);})();}
- else if(autoT){clearTimeout(autoT);autoT=null;}}
+var autoT=null,autoWant=0;
+function checkAuto(){if(!net.host||started)return;var n=net.players.length;
+ if(n<2){if(autoT){clearTimeout(autoT);autoT=null;}autoWant=0;return;}
+ if(autoT&&autoWant==n)return;if(autoT)clearTimeout(autoT);autoWant=n;var left=n>=net.size?3:8;
+ (function tick(){if(started||!net.host||net.players.length!=autoWant){autoT=null;return;}
+  if(left<=0){autoT=null;window.netStart();return;}
+  var t=(n>=net.size?'Room full! ':n+' players joined. ')+'Game starts in '+left+'...';document.getElementById('lobbyTitle').innerText=t;netSend({t:'cd',txt:t});left--;autoT=setTimeout(tick,1000);})();}
 function broadcastLobby(){netSend({t:'lobby',size:net.size,names:net.players.map(function(p){return p.name;})});renderLobby();checkAuto();}
 
 // ---------- HOST ----------
@@ -532,16 +547,17 @@ window.createRoom=function(){
   tryCode(BROKERS[bi++],0);}
  function tryCode(url,tries){
   var code=String(Math.floor(1000+Math.random()*9000)),base=NS+code;
-  openMq(url,{clientId:'lrh'+rid(),clean:true,keepalive:20,reconnectPeriod:3000,connectTimeout:7000,will:{topic:base+'/info',payload:'{"gone":1}',qos:0,retain:true}},function(mq){
+  openMq(url,{clientId:'lrh'+rid(),clean:true,keepalive:90,reconnectPeriod:3000,connectTimeout:7000,will:{topic:base+'/info',payload:'{"gone":1}',qos:0,retain:true}},function(mq){
    var taken=false;
    function chk(topic,payload){if(topic!=base+'/info')return;try{var d=JSON.parse(payload.toString());if(d&&!d.gone)taken=true;}catch(e){}}
    mq.on('message',chk);mq.subscribe(base+'/info',{qos:0});
    setTimeout(function(){mq.removeListener('message',chk);
     if(taken){try{mq.end(true);}catch(e){}if(tries<5)tryCode(url,tries+1);else nextBroker();return;}
     net.on=true;net.host=true;net.mq=mq;net.base=base;net.code=code;net.cid='host';net.seq=0;net.seqIn=0;net.vc={};room=code;window._mode='room';net.players=[{name:nm,conn:null,color:-1}];
-    function pubInfo(){try{mq.publish(base+'/info',JSON.stringify({size:net.size,v:1}),{retain:true});}catch(e){}}
-    pubInfo();mq.subscribe(base+'/h',{qos:0});mq.on('connect',pubInfo);
-    mq.on('message',function(topic,payload){if(topic!=base+'/h')return;var d;try{d=JSON.parse(payload.toString());}catch(e){return;}if(!d||!d.c||!d.m)return;try{hostRecv(hostConnFor(d.c),d.m);}catch(e){}});
+    net.extra=[];function pubInfo(){pubAll(base+'/info',JSON.stringify({size:net.size,v:1}),{retain:true});}
+    function attachHost(q){q.subscribe(base+'/h',{qos:0});q.on('connect',pubInfo);q.on('message',function(topic,payload){if(topic!=base+'/h')return;var d;try{d=JSON.parse(payload.toString());}catch(e){return;}if(!d||!d.c||!d.m)return;try{hostRecv(hostConnFor(d.c),d.m);}catch(e){}});}
+    attachHost(mq);pubInfo();
+    BROKERS.forEach(function(u2){if(u2===url)return;openMq(u2,{clientId:'lrh'+rid(),clean:true,keepalive:90,reconnectPeriod:3000,connectTimeout:7000,will:{topic:base+'/info',payload:'{"gone":1}',qos:0,retain:true}},function(q2){if(!net.on||net.mq!==mq){try{q2.end(true);}catch(e){}return;}net.extra.push(q2);attachHost(q2);try{q2.publish(base+'/info',JSON.stringify({size:net.size,v:1}),{retain:true});}catch(e){}},function(){});});
     document.getElementById('createdBox').style.display='block';document.getElementById('roomCodeBig').innerText=code;document.getElementById('roomLabel').innerText='Room: '+code;showLobbyUI();renderLobby();
    },1300);
   },function(){nextBroker();});}
@@ -587,8 +603,8 @@ window.joinRoom=function(){
  if(!/^\d{4}$/.test(c)){nmsg('Enter 4-digit code');return;}
  if(net.on)return;if(fileMode())return;if(started){nmsg('Game already started. Open MENU and press RESTART first.');return;}
  if(!mqttOk())return;
- var nm=myName('PLAYER'),cid='p'+rid(),base=NS+c,decided=false,all=[],failed=0;nmsg('Looking for room '+c+'...');
- var to=setTimeout(function(){if(decided)return;decided=true;all.forEach(function(o){try{o.end(true);}catch(e){}});nmsg('Room not found. Check the code, and make sure the host has created the room and kept the game open.');},12000);
+ var nm=myName('PLAYER'),cid='p'+rid(),base=NS+c,decided=false,all=[],failed=0,cands=[];nmsg('Looking for room '+c+'...');
+ var to=setTimeout(function(){if(decided)return;decided=true;all.forEach(function(o){try{o.end(true);}catch(e){}});nmsg('Room not found (reached '+all.length+' of '+BROKERS.length+' servers). Check the code, and make sure the host has created the room and is still on the room screen.');},20000);
  BROKERS.forEach(function(url){
   openMq(url,{clientId:cid+'_'+Math.floor(Math.random()*1e5),clean:true,keepalive:20,reconnectPeriod:3000,connectTimeout:7000,will:{topic:base+'/h',payload:JSON.stringify({c:cid,m:{t:'bye',abn:1}}),qos:0,retain:false}},function(mq){
    if(decided){try{mq.end(true);}catch(e){}return;}
@@ -596,7 +612,7 @@ window.joinRoom=function(){
    mq.on('message',function(topic,payload){
     if(net.mq===mq){clientRoute(topic,payload);return;}
     if(decided||topic!=base+'/info')return;var info;try{info=JSON.parse(payload.toString());}catch(e){return;}if(!info||info.gone)return;
-    decided=true;clearTimeout(to);all.forEach(function(o){if(o!==mq){try{o.end(true);}catch(e){}}});adopt(mq,info,cid,base,c,nm);});
+    cands.push({mq:mq,info:info,i:BROKERS.indexOf(url)});if(cands.length==1)setTimeout(function(){if(decided)return;decided=true;clearTimeout(to);cands.sort(function(a,b){return a.i-b.i;});var w=cands[0];all.forEach(function(o){if(o!==w.mq){try{o.end(true);}catch(e){}}});adopt(w.mq,w.info,cid,base,c,nm);},1200);});
    mq.subscribe(base+'/info',{qos:0});
   },function(){failed++;if(failed>=BROKERS.length&&!decided){decided=true;clearTimeout(to);nmsg('Cannot reach any room server. Check your internet or VPN, switch Wi-Fi/data, then try again.');}});
  });
